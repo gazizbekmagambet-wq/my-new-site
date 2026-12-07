@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Сетевое оборудование — 3D-просмотрщик</title>
+<style>
+:root{--bg:#f5f9fc;--card:#fff;--ink:#1e3553;--mut:#5f7089;--ac:#4a8ac8;--ln:#dbe6f1;--chip:#eaf2fb;--st:#eef4fa}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1822;--card:#17222e;--ink:#e6eef7;--mut:#9fb0c3;--ac:#6aa8e6;--ln:#26364a;--chip:#1f2f42;--st:#1b2937}}
+:root[data-theme="dark"]{--bg:#0f1822;--card:#17222e;--ink:#e6eef7;--mut:#9fb0c3;--ac:#6aa8e6;--ln:#26364a;--chip:#1f2f42;--st:#1b2937}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+.app{max-width:1180px;margin:0 auto;padding:18px;display:grid;grid-template-columns:250px 1fr;gap:16px}
+header{grid-column:1/-1}
+h1{margin:0;font-size:clamp(22px,4vw,32px);letter-spacing:-.01em}
+header p{margin:4px 0 0;color:var(--mut)}
+nav{display:flex;flex-direction:column;gap:6px}
+nav button{display:flex;gap:10px;align-items:center;text-align:left;padding:9px 12px;border:1px solid var(--ln);background:var(--card);color:var(--ink);border-radius:12px;font:inherit;cursor:pointer}
+nav button b{color:var(--ac);min-width:22px}
+nav button[aria-current="true"]{background:var(--ac);border-color:var(--ac);color:#fff}
+nav button[aria-current="true"] b{color:#fff}
+button:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+.main{min-width:0}
+.stage{position:relative;height:min(64vh,580px);min-height:360px;border-radius:26px;background:var(--st);border:1px solid var(--ln);overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+.tools{position:absolute;right:12px;bottom:12px;display:flex;gap:6px}
+.tools button{height:38px;min-width:38px;padding:0 12px;border-radius:19px;border:1px solid var(--ln);background:var(--card);color:var(--ink);font:inherit;cursor:pointer}
+.tools button[aria-pressed="true"]{background:var(--ac);color:#fff;border-color:var(--ac)}
+.hint{position:absolute;left:14px;bottom:14px;font-size:13px;color:var(--mut);max-width:55%}
+.info{margin-top:12px;background:var(--card);border:1px solid var(--ln);border-radius:20px;padding:16px 18px}
+.info h2{margin:0 0 6px;font-size:21px}
+.osi{display:inline-block;background:var(--chip);color:var(--ac);font-weight:700;border-radius:10px;padding:2px 10px;margin-bottom:8px}
+.info p{margin:0;max-width:70ch}
+@media(max-width:780px){.app{grid-template-columns:1fr;padding:12px}.main{order:1}nav{order:2;flex-direction:row;overflow-x:auto;padding-bottom:6px}nav button{flex:0 0 auto;white-space:nowrap}.hint{display:none}.stage{height:56vh}}
+</style></head><body>
+<div class="app">
+<header><h1>Сетевое оборудование в 3D</h1><p>14 устройств из презентации. Крутите модель, приближайте и рассматривайте со всех сторон.</p></header>
+<nav id="list" aria-label="Список устройств"></nav>
+<div class="main">
+<div class="stage"><canvas id="cv" aria-label="3D-модель устройства"></canvas>
+<div class="hint">Перетащите — вращение, колесо мыши — масштаб, стрелки ← → — смена устройства</div>
+<div class="tools"><button id="bA" aria-pressed="true">Автовращение</button><button id="bR">Сброс</button><button id="bM" aria-label="Отдалить">−</button><button id="bP" aria-label="Приблизить">+</button></div></div>
+<div class="info"><span class="osi" id="osi"></span><h2 id="ttl"></h2><p id="dsc"></p></div>
+</div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const K=(c,r=.5,m=.2,e)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m,emissive:e||0});
+const BLK=K(0x2a2f36),DK=K(0x07090b,.9,0),SIL=K(0xc9ced4,.3,.8),WH=K(0xf0f3f7,.45,.05),GRN=K(0x1f7a46,.6,.1),GLD=K(0xd4a73a,.3,.9),
+LED=K(0x2fe07a,.4,0,0x22ff77),AMB=K(0xffb02e,.4,0,0xff9a10),BLU=K(0x3b82e0,.4,0,0x1f5fe0);
+function B(g,w,h,d,m,x=0,y=0,z=0){const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);g.add(o);return o}
+function Y(g,r,h,m,x=0,y=0,z=0,rt=r){const o=new THREE.Mesh(new THREE.CylinderGeometry(rt,r,h,32),m);o.position.set(x,y,z);g.add(o);return o}
+function RB(g,w,h,d,m,r=.1){const s=new THREE.Shape(),a=-w/2,b=-d/2;
+s.moveTo(a+r,b);s.lineTo(a+w-r,b);s.quadraticCurveTo(a+w,b,a+w,b+r);s.lineTo(a+w,b+d-r);s.quadraticCurveTo(a+w,b+d,a+w-r,b+d);
+s.lineTo(a+r,b+d);s.quadraticCurveTo(a,b+d,a,b+d-r);s.lineTo(a,b+r);s.quadraticCurveTo(a,b,a+r,b);
+const ge=new THREE.ExtrudeGeometry(s,{depth:h,bevelEnabled:true,bevelSize:.03,bevelThickness:.03,bevelSegments:2,curveSegments:6});
+ge.rotateX(-Math.PI/2);ge.translate(0,-h/2,0);const o=new THREE.Mesh(ge,m);g.add(o);return o}
+const P=(g,x,y,z,m=SIL)=>{B(g,.27,.2,.05,m,x,y,z);B(g,.2,.13,.07,DK,x,y,z)};
+const RW=(g,n,x0,dx,y,z,m)=>{for(let i=0;i<n;i++)P(g,x0+i*dx,y,z,m)};
+const L=(g,x,y,z,m=LED)=>B(g,.05,.05,.03,m,x,y,z);
+const LS=(g,n,x0,dx,y,z,m)=>{for(let i=0;i<n;i++)L(g,x0+i*dx,y,z,m)};
+const VT=(g,n,x0,dx,y,len,z=0)=>{for(let i=0;i<n;i++)B(g,.04,.02,len,DK,x0+i*dx,y,z)};
+function AN(g,x,y,z,t){const p=new THREE.Group();p.position.set(x,y,z);p.rotation.z=t;Y(p,.05,1.5,BLK,0,.75);Y(p,.09,.12,BLK,0,.05);g.add(p)}
+const G=()=>new THREE.Group();
+
+const nic=()=>{const g=G();B(g,3.4,.07,1.3,GRN);B(g,1.6,.075,.14,GLD,.5,0,.6);B(g,.04,1.3,1.5,SIL,-1.7,.5,0);
+B(g,.3,.26,.34,SIL,-1.85,.25,.1);B(g,.05,.18,.24,DK,-2.02,.25,.1);L(g,-1.72,.95,-.45);
+B(g,.55,.08,.55,DK,-.6,.07,.1);B(g,.4,.07,.4,BLK,.4,.07,-.2);B(g,.3,.07,.3,BLK,1.1,.07,.2);
+Y(g,.07,.2,SIL,-.1,.1,-.45);Y(g,.07,.2,SIL,.1,.1,.45);Y(g,.06,.16,GLD,1.3,.08,-.4);return g};
+const hub=()=>{const g=G();RB(g,3.2,.5,1.5,K(0x23282e),.15);RW(g,8,-1.2,.34,-.03,.77);LS(g,8,-1.2,.34,.16,.78);VT(g,10,-1.2,.27,.29,.8);return g};
+const sw=()=>{const g=G();RB(g,4.6,.7,1.7,K(0x3b424a),.08);RW(g,12,-1.65,.3,.17,.87);RW(g,12,-1.65,.3,-.13,.87);LS(g,12,-1.65,.3,.31,.87);
+B(g,.3,.7,.06,SIL,-2.45,0,.85);B(g,.3,.7,.06,SIL,2.45,0,.85);VT(g,16,-1.9,.25,.37,1.2);return g};
+const router=()=>{const g=G();RB(g,3.2,.4,2,K(0x1d2025),.2);P(g,-1.1,-.02,1.02,AMB);RW(g,4,-.6,.5,-.02,1.02);LS(g,5,-1.1,.5,.14,1.03);
+AN(g,-1.4,.2,-.8,.06);AN(g,1.4,.2,-.8,-.06);return g};
+const modem=()=>{const g=G();RB(g,2.6,.7,1.8,K(0x23282e),.35);RW(g,4,-.6,.4,-.1,.92);LS(g,4,-.6,.4,.15,.93);VT(g,12,-.9,.16,.38,1.1);return g};
+const ap=()=>{const g=G();Y(g,1.5,.35,WH,0,0,0,1.4);Y(g,1.2,.1,WH,0,.2,0,1.05);const t=new THREE.Mesh(new THREE.TorusGeometry(.8,.035,8,48),BLU);
+t.rotation.x=Math.PI/2;t.position.y=.26;g.add(t);Y(g,.55,.05,DK,0,-.2);Y(g,.18,.03,SIL,0,.26);return g};
+const repeater=()=>{const g=G();RB(g,1.4,2,.7,WH,.3);B(g,.1,.4,.5,SIL,-.3,0,-.6);B(g,.1,.4,.5,SIL,.3,0,-.6);
+AN(g,-.75,-.3,0,.35);AN(g,.75,-.3,0,-.35);L(g,-.25,-.55,.38);L(g,0,-.55,.38,AMB);L(g,.25,-.55,.38,BLU);B(g,.22,.22,.03,SIL,0,.2,.37);return g};
+const bridge=()=>{const g=G();RB(g,2.6,.5,1.6,K(0x20242a),.2);RW(g,3,-.5,.5,-.03,.82);LS(g,3,-.5,.5,.15,.83);B(g,.7,.06,.02,SIL,.85,.0,.82);return g};
+const fw=()=>{const g=G();RB(g,3.6,.55,2,K(0x1b1e23),.1);B(g,3.2,.05,.04,AMB,0,.2,1.02);RW(g,6,-1.4,.42,-.05,1.02);
+B(g,.24,.17,.06,BLU,1.2,-.05,1.02);B(g,.24,.17,.06,BLU,1.55,-.05,1.02);LS(g,6,-1.4,.42,.12,1.03);VT(g,20,-1.4,.15,.31,1.2);return g};
+const gate=()=>{const g=G();RB(g,3.2,.6,2,K(0x56626d),.15);RW(g,2,-1.2,.34,-.05,1.02);B(g,.22,.17,.06,BLU,-.3,-.05,1.02);B(g,.22,.17,.06,BLU,0,-.05,1.02);
+LS(g,4,-1.2,.34,.15,1.03);B(g,1,.12,.02,SIL,.9,.1,1.02);return g};
+const mc=()=>{const g=G();RB(g,2.4,.7,1.5,K(0x1f2328),.15);P(g,.55,-.05,.77);B(g,.38,.3,.35,BLU,-.55,-.05,.85);B(g,.14,.14,.05,DK,-.55,-.05,1.03);
+L(g,.3,.2,.77);L(g,.55,.2,.77,AMB);VT(g,10,-.9,.2,.38,1);return g};
+const poe=()=>{const g=G();RB(g,3.4,.5,1.7,K(0x2d3238),.12);RW(g,8,-1.3,.37,-.03,.87);LS(g,8,-1.36,.37,.16,.87,AMB);LS(g,8,-1.24,.37,.16,.87);VT(g,12,-1.2,.22,.29,.9);return g};
+const wlc=()=>{const g=G();RB(g,2.8,.5,1.8,WH,.25);B(g,2.1,.02,1.1,K(0xc9d5e6,.6,.1),0,.275,-.1);Y(g,.15,.02,SIL,0,.29,-.1);
+RW(g,5,-1,.5,-.05,.92);LS(g,5,-1,.5,.14,.93);return g};
+const srv=()=>{const g=G();RB(g,4.4,.95,3.2,K(0xb7bcc3,.4,.5),.04);B(g,4.4,.95,.1,BLK,0,0,1.62);
+for(let r=0;r<2;r++)for(let c=0;c<5;c++){const x=-1.6+c*.8,y=r?-.2:.2;B(g,.62,.3,.05,DK,x,y,1.68);L(g,x+.22,y,1.71,c%2?LED:BLU)}
+B(g,.3,.95,.07,SIL,-2.35,0,1.63);B(g,.3,.95,.07,SIL,2.35,0,1.63);VT(g,22,-1.9,.17,.49,2,.1);B(g,.9,.5,.06,DK,-.9,0,-1.62);B(g,.9,.5,.06,DK,.9,0,-1.62);return g};
+
+const D=[
+['01','Сетевой адаптер','NIC','1–2','Плата PCIe: слева металлическая планка с портом RJ-45, внизу золотистые контакты, на плате — контроллер, PHY-чип и конденсаторы.',nic],
+['02','Концентратор','Hub','1','Повторяет сигнал с одного порта на все остальные и не смотрит на адреса — поэтому все узлы делят общую полосу.',hub],
+['03','Коммутатор','Switch','2 (L3-модели: 3)','Два ряда по 12 портов и монтажные «уши» для стойки. Пересылает кадры только на порт получателя по MAC-таблице.',sw],
+['04','Маршрутизатор','Router','3','Порт WAN с жёлтой рамкой, порты LAN и две Wi-Fi-антенны. Выбирает путь пакета по IP-адресу назначения.',router],
+['05','Модем','Modem','1–2','Согласует цифровые данные с линией провайдера (DSL, кабель, сотовая сеть). Сверху — вентиляционные прорези.',modem],
+['06','Точка доступа','Access Point','1–2','Потолочная модель: раздаёт Wi-Fi клиентам и подключается к проводной LAN. Светящееся кольцо — индикатор состояния.',ap],
+['07','Повторитель','Repeater','1','Включается прямо в розетку (контакты сзади), принимает существующий Wi-Fi и ретранслирует его двумя антеннами.',repeater],
+['08','Мост','Bridge','2','Соединяет два сегмента сети и пересылает кадры между ними по MAC-адресам.',bridge],
+['09','Межсетевой экран','Firewall','3–7','Пропускает или блокирует трафик по правилам безопасности. Оранжевая полоса — акцент, сверху вентиляция.',fw],
+['10','Шлюз','Gateway','3–7','Порты RJ-45 и оптические SFP-слоты: связывает сети и системы с разными протоколами.',gate],
+['11','Медиаконвертер','Media Converter','1','Слева оптический разъём (синий), справа RJ-45: переводит сигнал с меди на оптоволокно и обратно.',mc],
+['12','PoE-коммутатор','PoE Switch','2 (питание — на уровне 1)','Восемь портов с янтарными индикаторами PoE: данные и питание идут по одному кабелю.',poe],
+['13','Контроллер беспроводной сети','WLAN Controller','2–7','Управляет группой точек доступа: SSID, каналы, мощность и политики безопасности.',wlc],
+['14','Серверное оборудование','Server 2U','1–7','Стоечный сервер: 10 дисковых отсеков спереди, блоки питания сзади, вентиляция сверху.',srv]];
+
+const cv=$('cv'),R=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true}),S=new THREE.Scene(),CM=new THREE.PerspectiveCamera(35,1,.1,100);
+R.setPixelRatio(Math.min(devicePixelRatio||1,2));R.outputEncoding=THREE.sRGBEncoding;
+S.add(new THREE.HemisphereLight(0xffffff,0x8a9bb0,.8));
+const d1=new THREE.DirectionalLight(0xffffff,.9);d1.position.set(3,5,4);S.add(d1);
+const d2=new THREE.DirectionalLight(0xbcd4ff,.5);d2.position.set(-4,2,-4);S.add(d2);
+const pv=new THREE.Group();S.add(pv);
+const sc=document.createElement('canvas');sc.width=sc.height=128;const cx=sc.getContext('2d'),gr=cx.createRadialGradient(64,64,0,64,64,64);
+gr.addColorStop(0,'rgba(20,30,50,.32)');gr.addColorStop(1,'rgba(20,30,50,0)');cx.fillStyle=gr;cx.fillRect(0,0,128,128);
+const sh=new THREE.Mesh(new THREE.PlaneGeometry(6,6),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(sc),transparent:true,depthWrite:false}));
+sh.rotation.x=-Math.PI/2;S.add(sh);
+
+let n=0,cur=null,rx=.35,ry=-.6,vy=0,z=8,z0=8,auto=true,drag=false,lx=0,ly=0;const cache=[];
+function wrapDev(g){const bb=new THREE.Box3().setFromObject(g),sz=bb.getSize(new THREE.Vector3()),c=bb.getCenter(new THREE.Vector3());
+g.position.sub(c);const w=G(),s=3.2/Math.max(sz.x,sz.y,sz.z);w.add(g);w.scale.setScalar(s);w.userData.h=sz.y*s/2;return w}
+function sel(i){n=(i+D.length)%D.length;const d=D[n];if(cur)pv.remove(cur);cache[n]=cache[n]||wrapDev(d[5]());cur=cache[n];pv.add(cur);
+sh.position.y=-cur.userData.h-.12;rx=.35;ry=-.6;vy=0;z=z0;
+$('ttl').textContent=d[0]+'. '+d[1]+' ('+d[2]+')';$('osi').textContent='Уровень OSI: '+d[3];$('dsc').textContent=d[4];
+[...$('list').children].forEach((b,j)=>b.setAttribute('aria-current',j===n))}
+D.forEach((d,i)=>{const b=document.createElement('button');b.innerHTML='<b>'+d[0]+'</b><span>'+d[1]+'</span>';b.onclick=()=>sel(i);$('list').appendChild(b)});
+
+cv.addEventListener('pointerdown',e=>{drag=true;lx=e.clientX;ly=e.clientY;cv.setPointerCapture(e.pointerId)});
+cv.addEventListener('pointermove',e=>{if(!drag)return;vy=(e.clientX-lx)*.008;ry+=(e.clientX-lx)*.01;rx=Math.max(-1.4,Math.min(1.4,rx+(e.clientY-ly)*.01));lx=e.clientX;ly=e.clientY});
+const up=()=>{drag=false};cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('wheel',e=>{e.preventDefault();z=Math.max(4,Math.min(14,z+e.deltaY*.006))},{passive:false});
+$('bA').onclick=e=>{auto=!auto;e.currentTarget.setAttribute('aria-pressed',auto)};
+$('bR').onclick=()=>{rx=.35;ry=-.6;vy=0;z=z0};
+$('bP').onclick=()=>{z=Math.max(4,z-1.2)};$('bM').onclick=()=>{z=Math.min(14,z+1.2)};
+addEventListener('keydown',e=>{if(e.key==='ArrowRight')sel(n+1);if(e.key==='ArrowLeft')sel(n-1)});
+function rs(){const w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;R.setSize(w,h,false);CM.aspect=w/h;z0=w/h<1?11:8;CM.updateProjectionMatrix()}
+new ResizeObserver(rs).observe(cv);rs();z=z0;
+(function loop(){requestAnimationFrame(loop);if(!drag){ry+=vy+(auto?.006:0);vy*=.94}
+pv.rotation.set(rx,ry,0);CM.position.z+=(z-CM.position.z)*.12;R.render(S,CM)})();
+CM.position.set(0,0,8);sel(0);
+</script></body></html>
